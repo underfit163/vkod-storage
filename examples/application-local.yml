@@ -1,0 +1,22 @@
+s3:
+  nodes:
+    - name: eu
+      endpoint: http://127.0.0.1:9000
+      region: eu-west-1
+      access-key: key-eu
+      secret-key: secret-eu
+      priority: 1
+      buckets:
+        REPORT_TEMPLATE: eu-report-template
+        GENERATED_REPORT: eu-generated-report
+    - name: us
+      endpoint: http://127.0.0.1:9002
+      region: us-east-1
+      access-key: key-us
+      secret-key: secret-us
+      priority: 2
+      buckets:
+        REPORT_TEMPLATE: us-report-template
+        GENERATED_REPORT: us-generated-report
+  ssl:
+    enabled: false

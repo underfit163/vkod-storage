@@ -1,0 +1,49 @@
+name: vkod-storage-local
+
+x-minio: &minio
+  image: &image firstfinger/minio:1.7.3
+  command: ["minio", "server", "/data", "--console-address", ":9001"]
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/ready"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+
+services:
+  s3-a:
+    <<: *minio
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
+    environment:
+      MINIO_ROOT_USER: key-eu
+      MINIO_ROOT_PASSWORD: secret-eu
+      MINIO_SITE_REGION: eu-west-1
+    volumes: ["eu-data:/data"]
+
+  s3-b:
+    <<: *minio
+    ports: ["127.0.0.1:9002:9000", "127.0.0.1:9003:9001"]
+    environment:
+      MINIO_ROOT_USER: key-us
+      MINIO_ROOT_PASSWORD: secret-us
+      MINIO_SITE_REGION: us-east-1
+    volumes: ["us-data:/data"]
+
+  init:
+    image: *image
+    depends_on:
+      s3-a:
+        condition: service_healthy
+      s3-b:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mc alias set eu http://s3-a:9000 key-eu secret-eu
+        mc alias set us http://s3-b:9000 key-us secret-us
+        for node in eu us; do
+          mc mb --ignore-existing "$$node/$$node-report-template" "$$node/$$node-generated-report" "$$node/shared-templates"
+        done
+
+volumes:
+  eu-data:
+  us-data:

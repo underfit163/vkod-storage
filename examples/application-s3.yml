@@ -1,0 +1,26 @@
+s3:
+  nodes:
+    - name: eu
+      endpoint: ${S3_EU_ENDPOINT}
+      region: eu-west-1
+      access-key: ${S3_EU_ACCESS_KEY}
+      secret-key: ${S3_EU_SECRET_KEY}
+      priority: 1
+      buckets:
+        REPORT_TEMPLATE: ${S3_EU_REPORT_TEMPLATE_BUCKET}
+        GENERATED_REPORT: ${S3_EU_GENERATED_REPORT_BUCKET}
+    - name: us
+      endpoint: ${S3_US_ENDPOINT}
+      region: us-east-1
+      access-key: ${S3_US_ACCESS_KEY}
+      secret-key: ${S3_US_SECRET_KEY}
+      priority: 2
+      buckets:
+        REPORT_TEMPLATE: ${S3_US_REPORT_TEMPLATE_BUCKET}
+        GENERATED_REPORT: ${S3_US_GENERATED_REPORT_BUCKET}
+  ssl:
+    enabled: true
+    key-store-location: /integration/universal/keystore.p12
+    key-store-password: ${S3_KEYSTORE_PASSWORD}
+    trust-store-location: /integration/universal/truststore.p12
+    trust-store-password: ${S3_TRUSTSTORE_PASSWORD}

@@ -104,7 +104,7 @@ class S3FileServiceIntegrationTest extends BaseContainersTest {
         try (FileDownload file = files.getStream(BUCKET_KEY, key)) {
             assertTrue(files.fileExists(BUCKET_KEY, key));
             assertEquals("application/pdf", file.contentType());
-            assertEquals((long) content.length, file.contentLength());
+            assertEquals(content.length, file.contentLength());
             assertArrayEquals(content, file.stream().readAllBytes());
         } finally {
             files.delete(BUCKET_KEY, key);

@@ -68,20 +68,23 @@ public class S3FileServiceImpl implements FileService, AutoCloseable {
         if (failures.size() == nodes.size()) {
             throw new StorageException("PUT", failures);
         }
-        if (!failures.isEmpty()) {
-            log.warn("PUT succeeded but was not confirmed by S3 nodes: {}", failures.keySet());
+        if (failures.isEmpty()) {
+            log.info("Successfully uploaded S3 object to all nodes. Bucket: {}. Key: {}.", bucket, key);
+        } else {
+            log.warn("S3 upload partially succeeded. Bucket: {}. Key: {}. Unconfirmed nodes: {}.",
+                    bucket, key, failures.keySet());
         }
     }
 
     @Override
     public byte[] get(String bucket, String key) {
-        return firstSuccess("GET", bucket, (client, bucketName) ->
+        return firstSuccess("GET", bucket, key, (client, bucketName) ->
                 client.getObjectAsBytes(getRequest(bucketName, key)).asByteArrayUnsafe());
     }
 
     @Override
     public FileDownload getStream(String bucket, String key) {
-        ResponseInputStream<GetObjectResponse> stream = firstSuccess("GET", bucket,
+        ResponseInputStream<GetObjectResponse> stream = firstSuccess("GET", bucket, key,
                 (client, bucketName) -> client.getObject(getRequest(bucketName, key)));
         GetObjectResponse response = stream.response();
         return new FileDownload(stream, response.contentType(), response.contentLength());
@@ -89,13 +92,13 @@ public class S3FileServiceImpl implements FileService, AutoCloseable {
 
     @Override
     public boolean bucketExists(String bucket) {
-        return exists("HEAD bucket", bucket, (client, bucketName) ->
+        return exists("HEAD bucket", bucket, null, (client, bucketName) ->
                 client.headBucket(HeadBucketRequest.builder().bucket(bucketName).build()));
     }
 
     @Override
     public boolean fileExists(String bucket, String key) {
-        return exists("HEAD object", bucket, (client, bucketName) ->
+        return exists("HEAD object", bucket, key, (client, bucketName) ->
                 client.headObject(HeadObjectRequest.builder().bucket(bucketName).key(key).build()));
     }
 
@@ -107,6 +110,7 @@ public class S3FileServiceImpl implements FileService, AutoCloseable {
         if (!failures.isEmpty()) {
             throw new StorageException("DELETE", failures);
         }
+        log.info("Successfully completed S3 delete on all nodes. Bucket: {}. Key: {}.", bucket, key);
     }
 
     private boolean isMissingKey(RuntimeException error) {
@@ -117,9 +121,9 @@ public class S3FileServiceImpl implements FileService, AutoCloseable {
                 || (s3.awsErrorDetails() != null && "NoSuchKey".equals(s3.awsErrorDetails().errorCode()));
     }
 
-    private boolean exists(String operation, String bucket, BiFunction<S3Client, String, ?> head) {
+    private boolean exists(String operation, String bucket, String key, BiFunction<S3Client, String, ?> head) {
         try {
-            firstSuccess(operation, bucket, head);
+            firstSuccess(operation, bucket, key, head);
             return true;
         } catch (StorageException e) {
             if (e.failures().values().stream().allMatch(error -> error instanceof S3Exception s3 && s3.statusCode() == 404)) {
@@ -129,15 +133,21 @@ public class S3FileServiceImpl implements FileService, AutoCloseable {
         }
     }
 
-    private <T> T firstSuccess(String operation, String bucket, BiFunction<S3Client, String, T> action) {
+    private <T> T firstSuccess(String operation, String bucket, String key, BiFunction<S3Client, String, T> action) {
         Assert.hasText(bucket, "Bucket is required");
         Map<String, RuntimeException> failures = new LinkedHashMap<>();
         for (NodeClient node : nodes) {
+            String bucketName = node.buckets().getOrDefault(bucket, bucket);
+            T result;
             try {
-                return node.execute(client -> action.apply(client, node.buckets().getOrDefault(bucket, bucket)));
+                result = node.execute(client -> action.apply(client, bucketName));
             } catch (RuntimeException error) {
                 failures.put(node.name(), error);
+                continue;
             }
+            log.debug("S3 {} succeeded. Bucket: {}. Key: {}. Node: {}. Failed nodes: {}.",
+                    operation, bucketName, key == null ? "-" : key, node.name(), failures.keySet());
+            return result;
         }
         throw new StorageException(operation, failures);
     }
@@ -161,6 +171,6 @@ public class S3FileServiceImpl implements FileService, AutoCloseable {
 
     @Override
     public void close() {
-        NodeClient.closeAll(nodes, null);
+        nodes.forEach(NodeClient::close);
     }
 }

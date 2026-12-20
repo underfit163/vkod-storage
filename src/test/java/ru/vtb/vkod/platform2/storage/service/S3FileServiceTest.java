@@ -195,14 +195,15 @@ class S3FileServiceTest {
     }
 
     @Test
-    @DisplayName("Сбой закрытия не мешает закрыть остальные клиенты и не скрывает ошибку запуска")
+    @DisplayName("Ошибки закрытия двух клиентов не прерывают закрытие остальных")
     void shouldCloseEveryClient() {
         doThrow(new IllegalStateException("close")).when(first).close();
-        IllegalStateException startup = new IllegalStateException("startup");
-        NodeClient.closeAll(List.of(node("a", first), node("b", second)), startup);
-        assertEquals(1, startup.getSuppressed().length);
+        doThrow(new IllegalStateException("close")).when(second).close();
+
+        assertDoesNotThrow(createService()::close);
+
+        verify(first).close();
         verify(second).close();
-        assertThrows(IllegalStateException.class, () -> createService().close());
         verify(third).close();
     }
 

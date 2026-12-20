@@ -46,7 +46,7 @@ public class S3Config {
             nodes.sort(Comparator.comparingInt(NodeClient::priority));
             return List.copyOf(nodes);
         } catch (RuntimeException error) {
-            NodeClient.closeAll(nodes, error);
+            nodes.forEach(NodeClient::close);
             throw error;
         }
     }

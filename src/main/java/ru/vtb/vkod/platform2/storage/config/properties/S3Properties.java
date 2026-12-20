@@ -8,6 +8,12 @@ import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Настройки подключения к S3.
+ *
+ * @param nodes узлы S3 с уникальными именами и адресами. Запись идёт на все узлы, чтение — по приоритету.
+ * @param ssl общие настройки клиентского сертификата и доверенных сертификатов для всех узлов.
+ */
 @ConfigurationProperties(prefix = "s3")
 public record S3Properties(List<NodeConfig> nodes, @DefaultValue Ssl ssl) {
 
@@ -26,6 +32,17 @@ public record S3Properties(List<NodeConfig> nodes, @DefaultValue Ssl ssl) {
         }
     }
 
+    /**
+     * Настройки отдельного узла S3.
+     *
+     * @param name уникальное имя узла для логов и Circuit Breaker.
+     * @param endpoint адрес S3 с протоколом HTTP или HTTPS. Для mTLS требуется HTTPS.
+     * @param region регион для подписи запросов.
+     * @param accessKey идентификатор ключа доступа к узлу.
+     * @param secretKey секретный ключ для подписи запросов.
+     * @param priority приоритет чтения. Меньшее значение проверяется первым, при равенстве важен порядок в списке.
+     * @param buckets соответствие ключей физическим именам бакетов. При отсутствии ключа используется переданное имя.
+     */
     public record NodeConfig(String name, URI endpoint, String region, String accessKey,
                              String secretKey, int priority, Map<String, String> buckets) {
 
@@ -52,6 +69,15 @@ public record S3Properties(List<NodeConfig> nodes, @DefaultValue Ssl ssl) {
         }
     }
 
+    /**
+     * Настройки взаимной TLS-аутентификации.
+     *
+     * @param enabled включает mTLS для всех узлов. По умолчанию mTLS выключен.
+     * @param keyStoreLocation путь к файлу PKCS#12 с закрытым ключом и цепочкой сертификатов клиента.
+     * @param keyStorePassword общий пароль хранилища и закрытого ключа клиента.
+     * @param trustStoreLocation путь к файлу PKCS#12 с доверенными сертификатами для проверки серверов.
+     * @param trustStorePassword пароль хранилища доверенных сертификатов.
+     */
     public record Ssl(boolean enabled, String keyStoreLocation, String keyStorePassword,
                       String trustStoreLocation, String trustStorePassword) {
         public Ssl {

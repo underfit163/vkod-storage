@@ -1,6 +1,6 @@
 s3:
   nodes:
-    - name: eu
+    eu:
       endpoint: ${minio.eu}
       region: eu-west-1
       access-key: key-eu
@@ -9,7 +9,7 @@ s3:
       buckets:
         REPORT_TEMPLATE: eu-report-template
         GENERATED_REPORT: eu-generated-report
-    - name: us
+    us:
       endpoint: ${minio.us}
       region: us-east-1
       access-key: key-us

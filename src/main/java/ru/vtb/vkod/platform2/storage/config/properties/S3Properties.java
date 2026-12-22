@@ -5,67 +5,65 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.util.Assert;
 
 import java.net.URI;
-import java.util.List;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Настройки подключения к S3.
  *
- * @param nodes узлы S3 с уникальными именами и адресами. Запись идёт на все узлы, чтение — по приоритету.
+ * @param nodes узлы S3 по имени. Адреса узлов могут совпадать. Запись идёт на все узлы, чтение — по приоритету.
  * @param ssl общие настройки клиентского сертификата и доверенных сертификатов для всех узлов.
  */
 @ConfigurationProperties(prefix = "s3")
-public record S3Properties(List<NodeConfig> nodes, @DefaultValue Ssl ssl) {
+public record S3Properties(Map<String, NodeConfig> nodes, @DefaultValue Ssl ssl) {
 
     public S3Properties {
         Assert.notEmpty(nodes, "s3.nodes is required");
-        nodes = List.copyOf(nodes);
-        Assert.isTrue(nodes.stream().map(NodeConfig::name).distinct().count() == nodes.size(),
-                "S3 node names must be unique");
-        Assert.isTrue(nodes.stream().map(NodeConfig::endpoint).distinct().count() == nodes.size(),
-                "S3 endpoints must be unique");
-        for (NodeConfig node : nodes) {
-            Assert.isTrue(node.buckets().keySet().equals(nodes.getFirst().buckets().keySet()),
-                    "All nodes must define the same bucket keys. Check node " + node.name());
+        nodes = Collections.unmodifiableMap(new LinkedHashMap<>(nodes));
+        Set<String> bucketKeys = nodes.values().iterator().next().buckets().keySet();
+        nodes.forEach((name, node) -> {
+            Assert.hasText(name, "S3 node name is required");
+            Assert.isTrue(node.buckets().keySet().equals(bucketKeys),
+                    "All nodes must define the same bucket keys. Check node " + name);
             Assert.isTrue(!ssl.enabled() || "https".equalsIgnoreCase(node.endpoint().getScheme()),
-                    "mTLS requires HTTPS for node " + node.name());
-        }
+                    "mTLS requires HTTPS for node " + name);
+        });
     }
 
     /**
      * Настройки отдельного узла S3.
      *
-     * @param name уникальное имя узла для логов и Circuit Breaker.
      * @param endpoint адрес S3 с протоколом HTTP или HTTPS. Для mTLS требуется HTTPS.
      * @param region регион для подписи запросов.
      * @param accessKey идентификатор ключа доступа к узлу.
      * @param secretKey секретный ключ для подписи запросов.
-     * @param priority приоритет чтения. Меньшее значение проверяется первым, при равенстве важен порядок в списке.
+     * @param priority приоритет чтения. Меньшее значение проверяется первым, при равенстве сохраняется порядок привязки Spring.
      * @param buckets соответствие ключей физическим именам бакетов. При отсутствии ключа используется переданное имя.
      */
-    public record NodeConfig(String name, URI endpoint, String region, String accessKey,
+    public record NodeConfig(URI endpoint, String region, String accessKey,
                              String secretKey, int priority, Map<String, String> buckets) {
 
         public NodeConfig {
-            Assert.hasText(name, "S3 node name is required");
-            Assert.notNull(endpoint, "Missing endpoint for node " + name);
+            Assert.notNull(endpoint, "Missing endpoint");
             Assert.isTrue(endpoint.getHost() != null && ("https".equalsIgnoreCase(endpoint.getScheme())
-                    || "http".equalsIgnoreCase(endpoint.getScheme())), "Invalid HTTP(S) endpoint for node " + name);
+                    || "http".equalsIgnoreCase(endpoint.getScheme())), "Invalid HTTP(S) endpoint");
             Assert.isTrue(endpoint.getUserInfo() == null && endpoint.getQuery() == null && endpoint.getFragment() == null,
-                    "Endpoint must not contain credentials, query or fragment for node " + name);
-            Assert.hasText(region, "Missing region for node " + name);
-            Assert.hasText(accessKey, "Missing access-key for node " + name);
-            Assert.hasText(secretKey, "Missing secret-key for node " + name);
+                    "Endpoint must not contain credentials, query or fragment");
+            Assert.hasText(region, "Missing region");
+            Assert.hasText(accessKey, "Missing access-key");
+            Assert.hasText(secretKey, "Missing secret-key");
             buckets = buckets == null ? Map.of() : Map.copyOf(buckets);
             buckets.forEach((key, value) -> {
-                Assert.hasText(key, "Empty bucket key for node " + name);
-                Assert.hasText(value, "Empty bucket name for key " + key + " on node " + name);
+                Assert.hasText(key, "Empty bucket key");
+                Assert.hasText(value, "Empty bucket name for key " + key);
             });
         }
 
         @Override
         public String toString() {
-            return "NodeConfig[name=" + name + ", region=" + region + ", priority=" + priority + "]";
+            return "NodeConfig[region=" + region + ", priority=" + priority + "]";
         }
     }
 

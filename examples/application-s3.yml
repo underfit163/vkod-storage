@@ -1,6 +1,6 @@
 s3:
   nodes:
-    - name: eu
+    eu:
       endpoint: ${S3_EU_ENDPOINT}
       region: eu-west-1
       access-key: ${S3_EU_ACCESS_KEY}
@@ -9,7 +9,7 @@ s3:
       buckets:
         REPORT_TEMPLATE: ${S3_EU_REPORT_TEMPLATE_BUCKET}
         GENERATED_REPORT: ${S3_EU_GENERATED_REPORT_BUCKET}
-    - name: us
+    us:
       endpoint: ${S3_US_ENDPOINT}
       region: us-east-1
       access-key: ${S3_US_ACCESS_KEY}

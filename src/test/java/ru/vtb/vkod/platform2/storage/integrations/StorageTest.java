@@ -13,16 +13,20 @@ import org.springframework.core.env.MapPropertySource;
 
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import ru.vtb.vkod.platform2.storage.client.NodeClient;
+import ru.vtb.vkod.platform2.storage.config.properties.S3Properties;
 import ru.vtb.vkod.platform2.storage.dto.FileDownload;
 import ru.vtb.vkod.platform2.storage.facade.VkodObjectStorage;
 import ru.vtb.vkod.platform2.storage.service.FileService;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -45,12 +49,48 @@ class StorageTest {
     @DisplayName("Разные наборы ключей бакетов отклоняются при запуске")
     void shouldRejectInconsistentBucketKeys() {
         Map<String, Object> options = new HashMap<>();
-        addNode(options, 0, "eu", "https://eu.example.com", "eu-west-1", 1);
-        addNode(options, 1, "us", "https://us.example.com", "us-east-1", 2);
-        options.put("s3.nodes[1].buckets.EXTRA", "extra");
+        addNode(options, "eu", "https://eu.example.com", "eu-west-1", 1);
+        addNode(options, "us", "https://us.example.com", "us-east-1", 2);
+        options.put("s3.nodes.us.buckets.EXTRA", "extra");
         BeansException error = assertThrows(BeansException.class,
                 () -> connect(options));
         assertTrue(error.getMostSpecificCause().getMessage().contains("same bucket keys"));
+    }
+
+    @Test
+    @DisplayName("Узлы с общим адресом получают отдельные ключи и Circuit Breaker при равном приоритете")
+    void shouldMergeSecretsByNodeName() {
+        Map<String, Object> options = new LinkedHashMap<>();
+        String endpoint = "https://s3.example.com";
+        addNode(options, "primary", endpoint, "eu-west-1", 1);
+        addNode(options, "second", endpoint, "us-east-1", 1);
+        options.keySet().removeIf(key -> key.endsWith("-key"));
+        Map<String, Object> secrets = new LinkedHashMap<>();
+        secrets.put("s3.nodes.second.access-key", "second-access");
+        secrets.put("s3.nodes.second.secret-key", "second-secret");
+        secrets.put("s3.nodes.primary.access-key", "primary-access");
+        secrets.put("s3.nodes.primary.secret-key", "primary-secret");
+
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("config", options));
+            context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("secrets", secrets));
+            context.register(App.class);
+            context.refresh();
+
+            S3Properties properties = context.getBean(S3Properties.class);
+            for (String name : List.of("primary", "second")) {
+                S3Properties.NodeConfig node = properties.nodes().get(name);
+                assertEquals(endpoint, node.endpoint().toString());
+                assertEquals(name + "-access", node.accessKey());
+                assertEquals(name + "-secret", node.secretKey());
+            }
+            List<?> clients = context.getBean("s3Nodes", List.class);
+            NodeClient first = (NodeClient) clients.getFirst();
+            NodeClient last = (NodeClient) clients.getLast();
+            assertEquals(List.copyOf(properties.nodes().keySet()), List.of(first.name(), last.name()));
+            assertNotSame(first.circuitBreaker(), last.circuitBreaker());
+            assertNotSame(first.s3Client(), last.s3Client());
+        }
     }
 
     @Test
@@ -60,8 +100,8 @@ class StorageTest {
         HttpServer server = TestS3Server.regional(signatures, DATA);
         String url = "http://127.0.0.1:" + server.getAddress().getPort();
         Map<String, Object> options = new HashMap<>();
-        addNode(options, 0, "us", url + "/us", "us-east-1", 2);
-        addNode(options, 1, "eu", url + "/eu", "eu-west-1", 1);
+        addNode(options, "us", url + "/us", "us-east-1", 2);
+        addNode(options, "eu", url + "/eu", "eu-west-1", 1);
         try (AnnotationConfigApplicationContext context = connect(options)) {
             FileService files = context.getBean(VkodObjectStorage.class).files();
             assertThrows(IllegalArgumentException.class, () -> files.get(null, "key"));
@@ -81,10 +121,9 @@ class StorageTest {
         }
     }
 
-    private static void addNode(Map<String, Object> options, int index, String name, String endpoint,
+    private static void addNode(Map<String, Object> options, String name, String endpoint,
                         String region, int priority) {
-        String prefix = "s3.nodes[" + index + "].";
-        options.put(prefix + "name", name);
+        String prefix = "s3.nodes." + name + ".";
         options.put(prefix + "endpoint", endpoint);
         options.put(prefix + "region", region);
         options.put(prefix + "access-key", "key-" + name);
@@ -105,8 +144,8 @@ class StorageTest {
                 "s3.ssl.key-store-password", password,
                 "s3.ssl.trust-store-location", path.toString(),
                 "s3.ssl.trust-store-password", password));
-        addNode(options, 0, "eu", "https://127.0.0.1:" + server.getAddress().getPort(), "eu-west-1", 1);
-        options.remove("s3.nodes[0].buckets.REPORT_TEMPLATE");
+        addNode(options, "eu", "https://127.0.0.1:" + server.getAddress().getPort(), "eu-west-1", 1);
+        options.remove("s3.nodes.eu.buckets.REPORT_TEMPLATE");
         try (AnnotationConfigApplicationContext context = connect(options)) {
             FileService files = context.getBean(VkodObjectStorage.class).files();
             assertArrayEquals(DATA, files.get("reports", "key"));
